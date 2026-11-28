@@ -10,6 +10,7 @@ Modes:
 
 from __future__ import annotations
 
+import base64
 import contextlib
 import fcntl
 import json
@@ -32,6 +33,51 @@ SLOT_RE = re.compile(r"(?:Added|Updated)\s+account\s+(\d+)\b", re.I)
 MODELS_PREFIX = "models within this group:"
 LOAD_CODE_ASSIST_HOSTS = ("daily-cloudcode-pa.googleapis.com", "cloudcode-pa.googleapis.com")
 AGY_AUTH_TIMEOUT_S = 60
+IS_MACOS = sys.platform == "darwin"
+KEYRING_SERVICE = "gemini"
+KEYRING_USER = "antigravity"
+GO_KEYRING_PREFIX = "go-keyring-base64:"
+
+
+def read_macos_keychain() -> str | None:
+    if not IS_MACOS:
+        return None
+    r = subprocess.run(
+        ["security", "find-generic-password", "-s", KEYRING_SERVICE, "-a", KEYRING_USER, "-w"],
+        capture_output=True,
+        text=True,
+    )
+    if r.returncode != 0 or not r.stdout.strip():
+        return None
+    val = r.stdout.strip()
+    if val.startswith(GO_KEYRING_PREFIX):
+        try:
+            return base64.b64decode(val[len(GO_KEYRING_PREFIX):]).decode("utf-8")
+        except Exception:
+            return None
+    return val
+
+
+def write_macos_keychain(raw_json: str) -> bool:
+    if not IS_MACOS or not raw_json:
+        return False
+    enc = GO_KEYRING_PREFIX + base64.b64encode(raw_json.encode("utf-8")).decode("ascii")
+    r = subprocess.run(
+        ["security", "add-generic-password", "-U", "-s", KEYRING_SERVICE, "-a", KEYRING_USER, "-w", enc],
+        capture_output=True,
+        text=True,
+    )
+    return r.returncode == 0
+
+
+def delete_macos_keychain() -> None:
+    if not IS_MACOS:
+        return
+    subprocess.run(
+        ["security", "delete-generic-password", "-s", KEYRING_SERVICE, "-a", KEYRING_USER],
+        capture_output=True,
+        text=True,
+    )
 
 
 def normalize_auth_code(raw: str) -> str:
@@ -400,11 +446,18 @@ def run_oauth(aswap_dir: Path, aswap_cmd: list[str], agy_cmd: list[str], alias: 
     tmp_dir = Path(tempfile.mkdtemp(prefix="hermes-add-oauth-"))
     proc: subprocess.Popen | None = None
     master_fd = -1
+    prev_keychain = read_macos_keychain() if IS_MACOS else None
+    keychain_cleared = False
+
+    def restore_keychain() -> None:
+        if IS_MACOS and keychain_cleared and prev_keychain is not None:
+            write_macos_keychain(prev_keychain)
 
     def cleanup_and_exit(_sig, _frame):
         if proc is not None and proc.poll() is None:
             with contextlib.suppress(OSError):
                 proc.kill()
+        restore_keychain()
         shutil.rmtree(tmp_dir, ignore_errors=True)
         sys.exit(130)
 
@@ -412,6 +465,13 @@ def run_oauth(aswap_dir: Path, aswap_cmd: list[str], agy_cmd: list[str], alias: 
     signal.signal(signal.SIGINT, cleanup_and_exit)
 
     try:
+        # On macOS, agy stores OAuth credentials globally in the system Keychain
+        # (ignoring --gemini_dir). Temporarily clear it so agy prompts for a new
+        # Google login, then capture the new Keychain blob and restore the previous one.
+        if IS_MACOS and prev_keychain is not None:
+            delete_macos_keychain()
+            keychain_cleared = True
+
         master_fd, slave_fd = pty.openpty()
         proc = subprocess.Popen(
             agy_cmd + [f"--gemini_dir={tmp_dir}", "-p", "/usage", "--output-format", "json"],
@@ -475,6 +535,13 @@ def run_oauth(aswap_dir: Path, aswap_cmd: list[str], agy_cmd: list[str], alias: 
         t_err.join(3)
 
         tok_file = tmp_dir / "antigravity-cli" / "antigravity-oauth-token"
+        if not tok_file.is_file() and IS_MACOS:
+            kc_raw = read_macos_keychain()
+            if kc_raw:
+                tok_file.parent.mkdir(parents=True, exist_ok=True)
+                tok_file.write_text(kc_raw, encoding="utf-8")
+                os.chmod(tok_file, 0o600)
+
         if not tok_file.is_file():
             err_text = "".join(err_lines).strip()
             last_err = next(
@@ -527,6 +594,7 @@ def run_oauth(aswap_dir: Path, aswap_cmd: list[str], agy_cmd: list[str], alias: 
         if master_fd >= 0:
             with contextlib.suppress(OSError):
                 os.close(master_fd)
+        restore_keychain()
         shutil.rmtree(tmp_dir, ignore_errors=True)
 
 

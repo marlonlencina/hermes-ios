@@ -207,7 +207,11 @@ export function readAswapData(dataDir, statusInfo = null) {
 
   const settings = readJsonSafe(path.join(dir, "settings.json"), {}) || {};
   const maxAgeSeconds = Number(settings["usage.max_age_seconds"]) || 300;
-  const activeIdent = readActiveIdentity(dir);
+  const activeIdent =
+    readActiveIdentity(dir) ||
+    (statusInfo && statusInfo.signedIn && statusInfo.email
+      ? { email: statusInfo.email, sub: null }
+      : null);
   const nowSec = loadedAtMs / 1000;
 
   const emailToSlot = new Map();

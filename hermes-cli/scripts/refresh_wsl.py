@@ -28,6 +28,51 @@ from urllib.parse import quote
 
 MODELS_PREFIX = "models within this group:"
 LOAD_CODE_ASSIST_HOSTS = ("daily-cloudcode-pa.googleapis.com", "cloudcode-pa.googleapis.com")
+IS_MACOS = sys.platform == "darwin"
+KEYRING_SERVICE = "gemini"
+KEYRING_USER = "antigravity"
+GO_KEYRING_PREFIX = "go-keyring-base64:"
+
+
+def read_macos_keychain() -> str | None:
+    if not IS_MACOS:
+        return None
+    r = subprocess.run(
+        ["security", "find-generic-password", "-s", KEYRING_SERVICE, "-a", KEYRING_USER, "-w"],
+        capture_output=True,
+        text=True,
+    )
+    if r.returncode != 0 or not r.stdout.strip():
+        return None
+    val = r.stdout.strip()
+    if val.startswith(GO_KEYRING_PREFIX):
+        try:
+            return base64.b64decode(val[len(GO_KEYRING_PREFIX):]).decode("utf-8")
+        except Exception:
+            return None
+    return val
+
+
+def write_macos_keychain(raw_json: str) -> bool:
+    if not IS_MACOS or not raw_json:
+        return False
+    enc = GO_KEYRING_PREFIX + base64.b64encode(raw_json.encode("utf-8")).decode("ascii")
+    r = subprocess.run(
+        ["security", "add-generic-password", "-U", "-s", KEYRING_SERVICE, "-a", KEYRING_USER, "-w", enc],
+        capture_output=True,
+        text=True,
+    )
+    return r.returncode == 0
+
+
+def delete_macos_keychain() -> None:
+    if not IS_MACOS:
+        return
+    subprocess.run(
+        ["security", "delete-generic-password", "-s", KEYRING_SERVICE, "-a", KEYRING_USER],
+        capture_output=True,
+        text=True,
+    )
 SIGNIN_RE = re.compile(
     r"Authentication required|Please visit the URL to log in|Please sign in|Login required"
     r"|invalid_grant|token has been expired or revoked|unauthenticated"
@@ -467,6 +512,8 @@ def refresh_one(
         tok_path.parent.mkdir(parents=True, exist_ok=True)
         tok_path.write_text(cred_raw, encoding="utf-8")
         os.chmod(tok_path, 0o600)
+        if IS_MACOS:
+            write_macos_keychain(cred_raw)
 
         cmd = agy_cmd + [f"--gemini_dir={tmp_dir}", "-p", "/usage", "--output-format", "json"]
         try:
@@ -498,6 +545,13 @@ def refresh_one(
                 fresh_tok = None
                 fresh_email = cred_email
                 fresh_cred = read_json(tok_path, None)
+                if IS_MACOS:
+                    kc_raw = read_macos_keychain()
+                    if kc_raw:
+                        try:
+                            fresh_cred = json.loads(kc_raw)
+                        except ValueError:
+                            pass
                 if isinstance(fresh_cred, dict):
                     f_ident = cred_identity(fresh_cred)
                     if (f_ident[0] or f_ident[1]) and not identity_matches(f_ident, acct):
@@ -599,13 +653,26 @@ def main() -> int:
         return 0
 
     results = []
-    with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
-        futs = [
-            pool.submit(refresh_one, aswap_dir, gemini_dir, agy_cmd, a, email_to_slot)
-            for a in targets
-        ]
-        for fut in concurrent.futures.as_completed(futs):
-            results.append(fut.result())
+    if IS_MACOS:
+        # On macOS, agy reads credentials from the global Keychain, so refresh sequentially
+        # and always restore the original active Keychain login afterwards.
+        prev_kc = read_macos_keychain()
+        try:
+            for a in targets:
+                results.append(refresh_one(aswap_dir, gemini_dir, agy_cmd, a, email_to_slot))
+        finally:
+            if prev_kc is not None:
+                write_macos_keychain(prev_kc)
+            else:
+                delete_macos_keychain()
+    else:
+        with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
+            futs = [
+                pool.submit(refresh_one, aswap_dir, gemini_dir, agy_cmd, a, email_to_slot)
+                for a in targets
+            ]
+            for fut in concurrent.futures.as_completed(futs):
+                results.append(fut.result())
 
     results.sort(key=lambda r: r["slot"])
     updated = sum(1 for r in results if r["ok"])

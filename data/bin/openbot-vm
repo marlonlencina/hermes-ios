@@ -1,0 +1,59 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+RG="rg-openbot"
+VM="vm-openbot"
+SSH_USER="marlon"
+SSH_HOST="23.100.81.61"
+SSH_KEY="$HOME/.ssh/id_ed25519"
+PANEL_URL="https://openbot.run/app"
+
+usage() {
+  cat <<EOF
+Uso: openbot-vm <comando>
+
+Comandos:
+  start | on     Liga a VM na Azure (OpenBot sobe automaticamente no boot)
+  stop  | off    Desliga e desaloca a VM (para a cobrança de compute)
+  status         Mostra estado atual e IP público da VM
+  ssh            Conecta na VM via SSH ($SSH_USER@$SSH_HOST)
+  logs           Acompanha os logs do serviço openbot via SSH
+EOF
+}
+
+cmd="${1:-help}"
+
+case "$cmd" in
+  start|on)
+    shift
+    echo "Ligando $VM ($RG)..."
+    az vm start -g "$RG" -n "$VM" "$@"
+    echo "VM ligada! Aguarde ~30-60s para o OpenBot ficar online em: $PANEL_URL"
+    ;;
+  stop|off)
+    shift
+    echo "Desligando e desalocando $VM ($RG)..."
+    az vm deallocate -g "$RG" -n "$VM" "$@"
+    echo "VM desalocada! A cobrança de compute foi pausada."
+    ;;
+  status)
+    az vm show -g "$RG" -n "$VM" --show-details \
+      --query "{name:name, size:hardwareProfile.vmSize, powerState:powerState, publicIps:publicIps}" -o table
+    ;;
+  ssh)
+    shift
+    exec ssh -i "$SSH_KEY" "$SSH_USER@$SSH_HOST" "$@"
+    ;;
+  logs)
+    exec ssh -i "$SSH_KEY" "$SSH_USER@$SSH_HOST" "sudo journalctl -u openbot -n 50 -f"
+    ;;
+  -h|--help|help)
+    usage
+    ;;
+  *)
+    echo "Comando inválido: $cmd" >&2
+    echo "" >&2
+    usage >&2
+    exit 1
+    ;;
+esac

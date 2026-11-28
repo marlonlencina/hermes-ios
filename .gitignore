@@ -1,0 +1,14 @@
+# Never commit credentials, OAuth tokens, cookies, or private SSH keys
+data/ssh/
+id_ed25519*
+*.pem
+*.key
+**/credentials/
+**/accounts.json
+**/autoswitch_state.json
+**/usage/
+**/antigravity-oauth-token
+data/gemini-stealth-bridge/accounts/*.json
+.DS_Store
+node_modules/
+*.tar.gz

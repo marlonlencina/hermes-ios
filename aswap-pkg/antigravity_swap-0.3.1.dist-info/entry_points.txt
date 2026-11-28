@@ -1,0 +1,3 @@
+[console_scripts]
+antigravity-swap = antigravity_swap.cli:main
+aswap = antigravity_swap.cli:main

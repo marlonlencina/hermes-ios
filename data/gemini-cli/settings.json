@@ -1,0 +1,16 @@
+{
+  "allowNonWorkspaceAccess": true,
+  "model": "Gemini 4 Neon (High)",
+  "trustedWorkspaces": [
+    "/home/marlon",
+    "/home/marlon/test_domains",
+    "/home/marlon/code/enemquest-frontend",
+    "/home/marlon/presentation",
+    "/home/marlon/t1_lp2_ufsc",
+    "/home/marlon/calendar",
+    "/home/marlon/cameras",
+    "/home/marlon/google-one-tools",
+    "/home/marlon/.local/share/antigravity-swap",
+    "/home/marlon/aswap-viewer"
+  ]
+}

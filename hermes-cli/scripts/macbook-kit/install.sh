@@ -246,6 +246,17 @@ if [ -f "$BUNDLE_DIR/data/bin/openbot-vm" ]; then
   ok "Utilitário 'openbot-vm' instalado em ~/.local/bin/openbot-vm"
 fi
 
+# 8b. Restaurar configurações do OpenCode (~/.config/opencode)
+if [ -d "$BUNDLE_DIR/data/opencode" ]; then
+  mkdir -p "$HOME/.config/opencode"
+  for f in opencode.json AGENTS.md; do
+    if [ -f "$BUNDLE_DIR/data/opencode/$f" ]; then
+      cp "$BUNDLE_DIR/data/opencode/$f" "$HOME/.config/opencode/$f"
+    fi
+  done
+  ok "Configurações do OpenCode restauradas em ~/.config/opencode"
+fi
+
 # 9. Gravar configuração do Hermes CLI adaptada para este sistema
 mkdir -p "$HOME/.config/hermes-cli"
 node -e '

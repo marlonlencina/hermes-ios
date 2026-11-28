@@ -9,6 +9,7 @@ id_ed25519*
 **/usage/
 **/antigravity-oauth-token
 data/gemini-stealth-bridge/accounts/*.json
+data/opencode/service.json
 .DS_Store
 node_modules/
 *.tar.gz

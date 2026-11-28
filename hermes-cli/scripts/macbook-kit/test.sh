@@ -2,7 +2,7 @@
 # test.sh — Valida a instalação do Hermes CLI, aswap, GSB, configs e pré-requisitos.
 set -euo pipefail
 
-export PATH="$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"
+export PATH="$HOME/.local/bin:$HOME/.opencode/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"
 
 PASS=0
 WARN=0
@@ -81,6 +81,18 @@ if command -v az >/dev/null 2>&1; then
   ok "Azure CLI (az) encontrada: $(command -v az)"
 else
   warn "Azure CLI (az) não encontrada (opcional — para ligar/desalocar VM na aba [3])"
+fi
+
+if command -v opencode >/dev/null 2>&1; then
+  ok "OpenCode encontrado: $(opencode --version 2>&1 | head -n 1)"
+else
+  warn "OpenCode não encontrado (instale via: curl -fsSL https://opencode.ai/install | bash)"
+fi
+
+if [ -f "$HOME/.config/opencode/opencode.json" ]; then
+  ok "Config OpenCode presente em ~/.config/opencode/opencode.json"
+else
+  warn "Config ~/.config/opencode/opencode.json não encontrada"
 fi
 
 if [ -f "$HOME/.ssh/id_ed25519" ] || [ -f "$HOME/.ssh/id_ed25519_openbot" ]; then

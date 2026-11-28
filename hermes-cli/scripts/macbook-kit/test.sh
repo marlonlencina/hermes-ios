@@ -60,7 +60,7 @@ else
 fi
 
 if [ -x "$HOME/gemini-stealth-bridge/gsb" ]; then
-  GSB_ACC_COUNT="$(ls -1 "$HOME/.gemini-stealth-bridge/accounts/"*.json 2>/dev/null | wc -l | tr -d ' ')"
+  GSB_ACC_COUNT="$(find "$HOME/.gemini-stealth-bridge/accounts" -maxdepth 1 -name '*.json' 2>/dev/null | wc -l | tr -d ' ')"
   ok "Binário GSB presente em ~/gemini-stealth-bridge/gsb ($GSB_ACC_COUNT conta(s) cadastrada(s))"
   if curl -fsS --max-time 2 http://127.0.0.1:20133/v1/quota >/dev/null 2>&1; then
     ok "API GSB já está respondendo em http://127.0.0.1:20133"

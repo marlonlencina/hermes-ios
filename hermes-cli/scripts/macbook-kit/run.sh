@@ -27,9 +27,9 @@ if [ "$WITH_GSB" = "1" ]; then
 fi
 
 if [ -x "$HOME/.local/bin/hermes" ]; then
-  exec "$HOME/.local/bin/hermes" "${PASS_ARGS[@]}"
+  exec "$HOME/.local/bin/hermes" ${PASS_ARGS[@]+"${PASS_ARGS[@]}"}
 elif [ -f "$HOME/code/hermes-cli/bin/hermes.js" ]; then
-  exec node "$HOME/code/hermes-cli/bin/hermes.js" "${PASS_ARGS[@]}"
+  exec node "$HOME/code/hermes-cli/bin/hermes.js" ${PASS_ARGS[@]+"${PASS_ARGS[@]}"}
 else
   echo "Hermes CLI não instalado ainda. Rode ./install.sh primeiro." >&2
   exit 1

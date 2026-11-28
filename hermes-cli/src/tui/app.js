@@ -1,4 +1,5 @@
 import readline from "node:readline";
+import { execSync } from "node:child_process";
 import { loadConfig, saveConfig } from "../config.js";
 import { hasAccountAuthIssue } from "../format.js";
 import { KNOWN_MODEL_DISPLAY, readAgyModelState, writeAgyModelSettings } from "../services/agyModel.js";
@@ -898,7 +899,8 @@ export async function startInteractiveTui() {
         title: "ADICIONAR CONTA NO GSB",
         options: [
           { value: "browser", label: "Login isolado via navegador do GSB (browser-login)" },
-          { value: "cookie", label: "Importar payload de cookies (Cookie-Editor / header)" },
+          { value: "clipboard", label: "Importar cookies do clipboard (JSON Cookie-Editor ou header)" },
+          { value: "cookie", label: "Digitar/colar header Cookie (linha única)" },
         ],
         onSelect: (chosen) => {
           openInputModal({
@@ -907,7 +909,7 @@ export async function startInteractiveTui() {
             initial: "",
             onSubmit: async (name) => {
               if (chosen.value === "browser") {
-                setBusy(true, "Aguardando browser-login no GSB...");
+                setBusy(true, "Aguardando browser-login no GSB (faça login na janela do navegador)...");
                 try {
                   const res = await browserLoginGsbAccount({
                     name: name.trim(),
@@ -915,14 +917,44 @@ export async function startInteractiveTui() {
                     token: state.config.gsb.token,
                   });
                   await loadGsb();
-                  setNotice(res.ok ? "ok" : "error", res.ok ? res.message : res.error);
+                  setNotice(res.ok ? "ok" : "error", res.ok ? res.message : res.error, 10000);
+                } finally {
+                  setBusy(false);
+                }
+              } else if (chosen.value === "clipboard") {
+                let clipText = "";
+                try {
+                  const cmd =
+                    process.platform === "darwin"
+                      ? "pbpaste"
+                      : process.platform === "win32"
+                        ? "powershell -NoProfile -Command Get-Clipboard"
+                        : "wl-paste 2>/dev/null || xclip -selection clipboard -o 2>/dev/null || xsel --clipboard --output 2>/dev/null";
+                  clipText = execSync(cmd, { encoding: "utf8", timeout: 3000 }).trim();
+                } catch {
+                  clipText = "";
+                }
+                if (!clipText) {
+                  setNotice("error", "Clipboard vazio ou indisponível. Copie o JSON/Cookie primeiro.");
+                  return;
+                }
+                setBusy(true, "Importando cookies do clipboard no GSB...");
+                try {
+                  const res = await addGsbAccount({
+                    name: name.trim(),
+                    cookiePayload: clipText,
+                    baseUrl: state.config.gsb.baseUrl,
+                    token: state.config.gsb.token,
+                  });
+                  await loadGsb();
+                  setNotice(res.ok ? "ok" : "error", res.ok ? res.message : res.error, 10000);
                 } finally {
                   setBusy(false);
                 }
               } else {
                 openInputModal({
                   title: "COOKIE PAYLOAD DO GSB",
-                  prompt: "Cole o header Cookie ou JSON do Cookie-Editor:",
+                  prompt: "Cole o header Cookie em linha única:",
                   initial: "",
                   onSubmit: async (cookiePayload) => {
                     setBusy(true, "Importando conta no GSB...");
@@ -934,7 +966,7 @@ export async function startInteractiveTui() {
                         token: state.config.gsb.token,
                       });
                       await loadGsb();
-                      setNotice(res.ok ? "ok" : "error", res.ok ? res.message : res.error);
+                      setNotice(res.ok ? "ok" : "error", res.ok ? res.message : res.error, 10000);
                     } finally {
                       setBusy(false);
                     }
